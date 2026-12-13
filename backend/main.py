@@ -219,7 +219,7 @@ def ap2_authorize(data: AP2AuthorizeRequest):
     phrase = normalize(data.spoken_confirmation)
     expected_amount = Decimal(str(draft["amount"])).quantize(Decimal("0.01"))
     amount_ok = False
-    for token in re.findall(r"(?<!\\d)\\d+(?:[.,]\\d{1,2})?(?!\\d)", data.spoken_confirmation):
+    for token in re.findall(r"(?<!\d)\d+(?:[.,]\d{1,2})?(?!\d)", data.spoken_confirmation):
         try:
             if Decimal(token.replace(",", ".")).quantize(Decimal("0.01")) == expected_amount:
                 amount_ok = True
