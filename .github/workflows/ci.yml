@@ -1,0 +1,114 @@
+name: VaaniPay CI
+on:
+  push:
+    branches: [main, github-ready-phone-upi]
+  pull_request:
+    branches: [main]
+jobs:
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+  backend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - run: python -m py_compile backend/main.py
+      - run: python tests/smoke_test.py
+  docker-build-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: vaanipay-ai:test
+      - name: Start application container
+        run: docker run -d --name vaanipay-test -p 8000:8000 vaanipay-ai:test
+      - name: Wait for health endpoint
+        run: |
+          for i in $(seq 1 30); do
+            if curl --fail http://127.0.0.1:8000/api/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs vaanipay-test
+          exit 1
+      - name: Smoke-test phone, UPI and simulated confirmation
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          base = "http://127.0.0.1:8000"
+          def call(path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(base+path, data=data, headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req) as res:
+                  return json.load(res)
+          def pay(payload):
+              call("/api/ap2/authorize", {"payment_token":payload["payment_token"],"user_consent":True,
+                   "spoken_confirmation":payload["spoken_confirmation"],"consent_method":"ci-test"})
+              return call("/api/pay", payload)
+          ivr = urllib.request.urlopen(base+"/ivr-demo.html").read().decode()
+          assert "VaaniPay AI IVR" in ivr and "Confirm this simulated payment" in ivr
+          for locale in ["en-IN","hi-IN","kn-IN","ta-IN","te-IN","ml-IN","mr-IN"]:
+              assert locale in ivr, f"Missing IVR locale: {locale}"
+          print("PASS: keypad IVR page is served with all seven language choices")
+          health = call("/api/health")
+          assert health["status"] == "ok" and health["mode"] == "simulation"
+          contacts = call("/api/contacts")
+          assert len(contacts) >= 4
+          for recipient, method in [("9876543210","phone"),("new.demo@okaxis","upi")]:
+              draft = call("/api/prepare", {"recipient":recipient,"amount":500,"language":"en-IN","confidence":1,"method":method})
+              assert draft["method"] == method and draft["amount"] == 500
+              phrase = f"Confirm payment of 500 rupees to {draft['recipient']} {draft['destination']}"
+              paid = pay({"payment_token":draft["token"],"spoken_confirmation":phrase,"idempotency_key":"ci-test-"+method+"-0001"})
+              assert paid["status"] == "SUCCESS (SIMULATED)"
+          # Decimal confirmation must accept equivalent decimal notation.
+          draft = call("/api/prepare", {"recipient":"new.decimal@okaxis","amount":125.5,"language":"en-IN","confidence":1,"method":"upi"})
+          paid = call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":"Confirm payment of 125.50 rupees to "+draft["recipient"]+" "+draft["destination"],"idempotency_key":"ci-decimal-12550"})
+          assert paid["amount"] == 125.5
+
+          # Wrong amount/recipient must be rejected without recording a payment.
+          draft = call("/api/prepare", {"recipient":"9876543211","amount":500,"language":"en-IN","confidence":1,"method":"phone"})
+          try:
+              call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":"Confirm payment of 50 rupees to someone else","idempotency_key":"ci-mismatch-0001"})
+              raise AssertionError("Mismatched confirmation was accepted")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 403
+
+          # Cancellation invalidates the server-side draft.
+          draft = call("/api/prepare", {"recipient":"cancel.demo@okaxis","amount":25,"language":"en-IN","confidence":1,"method":"upi"})
+          cancelled = call("/api/cancel", {"payment_token":draft["token"]})
+          assert cancelled["status"] == "CANCELLED"
+          try:
+              call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":"Confirm payment of 25 rupees to "+draft["recipient"],"idempotency_key":"ci-cancelled-0001"})
+              raise AssertionError("Cancelled draft was accepted")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 410
+
+          # Invalid mobile formats are rejected.
+          try:
+              call("/api/prepare", {"recipient":"1234567890","amount":100,"language":"en-IN","confidence":1,"method":"phone"})
+              raise AssertionError("Invalid mobile number was accepted")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 422
+
+          tx = call("/api/transactions")
+          assert len(tx) >= 3
+          print("PASS: health, saved contacts, phone, UPI, decimal confirmation, mismatch rejection, cancellation, invalid destination and history")
+          PY
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs vaanipay-test || true
