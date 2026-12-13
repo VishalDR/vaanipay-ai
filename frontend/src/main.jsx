@@ -19,7 +19,7 @@ const fallback={greet:'Hello! I am Vaani.',sub:'Your voice-first payment compani
 const speak=(text,lang)=>{if(!('speechSynthesis'in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=.88;u.pitch=1;window.speechSynthesis.speak(u)};
 function App(){
  const [lang,setLang]=useState('en-IN'),[contacts,setContacts]=useState([]),[history,setHistory]=useState([]),[listening,setListening]=useState(false),[busy,setBusy]=useState(false),[draft,setDraft]=useState(null),[result,setResult]=useState(null),[message,setMessage]=useState(''),[transcript,setTranscript]=useState(''),[noise,setNoise]=useState(false),[tab,setTab]=useState('home');
- const [newName,setNewName]=useState(''),[newUpi,setNewUpi]=useState('');const recognition=useRef(null);const audioStream=useRef(null);const idempotency=useRef('');
+ const [newName,setNewName]=useState(''),[newUpi,setNewUpi]=useState(''),[newPhone,setNewPhone]=useState('');const recognition=useRef(null);const audioStream=useRef(null);const idempotency=useRef('');
  const t=COPY[lang]||fallback;
  async function request(path,options={}){const res=await fetch(API+path,{headers:{'Content-Type':'application/json'},...options});const data=await res.json();if(!res.ok)throw new Error(data.detail||'Something went wrong');return data;}
  async function refresh(){try{setContacts(await request('/contacts'));setHistory(await request('/transactions'));}catch(e){setMessage('Cannot reach the local payment service. Please refresh the page.');}}
@@ -46,7 +46,7 @@ function App(){
  function stopListening(){try{recognition.current?.stop();}catch{}setListening(false);audioStream.current?.getTracks().forEach(x=>x.stop());}
  async function confirmPayment(){if(!draft)return;setBusy(true);try{const data=await request('/pay',{method:'POST',body:JSON.stringify({payment_token:draft.token,spoken_confirmation:`Confirm payment of ${Number(draft.amount).toFixed(0)} rupees to ${draft.recipient} ${draft.destination||draft.upi_id||''}`,idempotency_key:crypto.randomUUID()})});setResult(data);setDraft(null);await refresh();speak(`${t.success}. ${data.amount} rupees to ${data.recipient}. ${t.demo}`,lang);}catch(e){setMessage(e.message);speak(e.message,lang);}finally{setBusy(false);}}
  function voiceConfirm(){if(!draft)return;const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){setMessage('Voice confirmation is unavailable. Use the full confirmation phrase in the text box.');return;}const r=new Speech();r.lang=lang;r.continuous=false;r.interimResults=false;recognition.current=r;setListening(true);r.onresult=(e)=>{const heard=e.results[0][0].transcript;const expected=CONFIRM[lang](Number(draft.amount).toFixed(0),draft.recipient);const normalize=x=>x.normalize('NFKC').toLocaleLowerCase().replace(/rs\.?\s*(\d+(?:\.\d+)?)/g,'$1 rupees').replace(/(\d+(?:\.\d+)?)\s*rupees?/g,'$1 rupees').replace(/[^\p{L}\p{N} ]/gu,'').replace(/\s+/g,' ').trim();if(normalize(heard)===normalize(expected)){confirmPayment();}else{setMessage(`I heard “${heard}”. The amount and recipient confirmation did not match. No payment was made. Please try again or cancel.`);speak('That did not match. No payment was made. Please repeat the full confirmation.',lang);}setListening(false);};r.onerror=()=>{setListening(false);setMessage('Confirmation was unclear. No payment was made. Please try again.');};r.onend=()=>setListening(false);r.start();}
- async function addContact(e){e.preventDefault();try{await request('/contacts',{method:'POST',body:JSON.stringify({name:newName,upi_id:newUpi})});setNewName('');setNewUpi('');setMessage('Contact saved. New contacts require verification before payment.');refresh();}catch(e){setMessage(e.message);}}
+ async function addContact(e){e.preventDefault();try{if(!newPhone.trim()&&!newUpi.trim())throw new Error('Enter either a mobile number or a UPI ID.');await request('/contacts',{method:'POST',body:JSON.stringify({name:newName,phone:newPhone.trim()||undefined,upi_id:newUpi.trim()||undefined})});setNewName('');setNewUpi('');setNewPhone('');setMessage('Contact saved. It is marked unverified in this demo.');refresh();}catch(e){setMessage(e.message);}}
  const [manual,setManual]=useState('');
  return <div className="app">
 <header className="top">
@@ -156,23 +156,23 @@ function App(){
 <Users/>
 <div>
 <b>Saved recipients</b>
-<small>Only known recipients can be selected for a demo payment</small>
+<small>Save a contact by mobile number or UPI ID</small>
 </div>
 </div>{contacts.map(c=>
 <div className="contact" key={c.id}>
 <div className="avatar">{c.name[0]}</div>
 <div className="contact-info">
 <b>{c.name}</b>
-<small>{c.upi_id}</small>
+<small>{c.destination||c.upi_id||c.phone} · {c.method|| (c.phone?'phone':'upi')}</small>
 </div>
 <span className={c.verified?'verified':'unverified'}>{c.verified?'Demo verified':'Needs verification'}</span>
 </div>)}<form className="add-form" onSubmit={addContact}>
 <h3>
 <Plus size={17}/> Add recipient</h3>
 <input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Full name" required/>
-<input value={newUpi} onChange={e=>setNewUpi(e.target.value)} placeholder="name@bank" required/>
+<input value={newPhone} onChange={e=>setNewPhone(e.target.value)} placeholder="10-digit mobile number" inputMode="numeric"/>\n<input value={newUpi} onChange={e=>setNewUpi(e.target.value)} placeholder="UPI ID (name@bank)"/>
 <button type="submit">Save contact</button>
-<small>New contacts are unverified and cannot be used for payments until a real verification process is integrated.</small>
+<small>New contacts are marked unverified. Demo payment to a direct phone number or UPI ID is format-checked only; recipient ownership is not verified.</small>
 </form>{message&&<div className="alert">{message}</div>}</section>}
  {tab==='history'&&<section className="panel">
 <div className="section-title">
