@@ -65,9 +65,39 @@ jobs:
               phrase = f"Confirm payment of 500 rupees to {draft['recipient']} {draft['destination']}"
               paid = call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":phrase,"idempotency_key":"ci-test-"+method+"-0001"})
               assert paid["status"] == "SUCCESS (SIMULATED)"
+          # Decimal confirmation must accept equivalent decimal notation.
+          draft = call("/api/prepare", {"recipient":"new.decimal@okaxis","amount":125.5,"language":"en-IN","confidence":1,"method":"upi"})
+          paid = call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":"Confirm payment of 125.50 rupees to "+draft["recipient"]+" "+draft["destination"],"idempotency_key":"ci-decimal-12550"})
+          assert paid["amount"] == 125.5
+
+          # Wrong amount/recipient must be rejected without recording a payment.
+          draft = call("/api/prepare", {"recipient":"9876543211","amount":500,"language":"en-IN","confidence":1,"method":"phone"})
+          try:
+              call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":"Confirm payment of 50 rupees to someone else","idempotency_key":"ci-mismatch-0001"})
+              raise AssertionError("Mismatched confirmation was accepted")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 403
+
+          # Cancellation invalidates the server-side draft.
+          draft = call("/api/prepare", {"recipient":"cancel.demo@okaxis","amount":25,"language":"en-IN","confidence":1,"method":"upi"})
+          cancelled = call("/api/cancel", {"payment_token":draft["token"]})
+          assert cancelled["status"] == "CANCELLED"
+          try:
+              call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":"Confirm payment of 25 rupees to "+draft["recipient"],"idempotency_key":"ci-cancelled-0001"})
+              raise AssertionError("Cancelled draft was accepted")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 410
+
+          # Invalid mobile formats are rejected.
+          try:
+              call("/api/prepare", {"recipient":"1234567890","amount":100,"language":"en-IN","confidence":1,"method":"phone"})
+              raise AssertionError("Invalid mobile number was accepted")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 422
+
           tx = call("/api/transactions")
-          assert len(tx) >= 2
-          print("PASS: health, saved contacts, phone payment, UPI payment, confirmation and transaction history")
+          assert len(tx) >= 3
+          print("PASS: health, saved contacts, phone, UPI, decimal confirmation, mismatch rejection, cancellation, invalid destination and history")
           PY
       - name: Show container logs on failure
         if: failure()
