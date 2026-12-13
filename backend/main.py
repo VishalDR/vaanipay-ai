@@ -142,7 +142,7 @@ def pay(data: ConfirmRequest):
     spoken=normalize(data.spoken_confirmation)
     # Compare numeric tokens as numbers so 125.5, 125.50 and 125,50 are equivalent.
     expected_amount = Decimal(str(draft["amount"])).quantize(Decimal("0.01"))
-    amount_tokens = re.findall(r"(?<!\\d)\\d+(?:[.,]\\d{1,2})?(?!\\d)", data.spoken_confirmation)
+    amount_tokens = re.findall(r"(?<!\d)\d+(?:[.,]\d{1,2})?(?!\d)", data.spoken_confirmation)
     amount_ok = False
     for token in amount_tokens:
         try:
