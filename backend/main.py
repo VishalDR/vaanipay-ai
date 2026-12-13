@@ -186,6 +186,74 @@ def clear_transactions():
     with connect() as con: con.execute("DELETE FROM payments")
     return {"message":"Demo transaction history cleared."}
 
+
+# AP2-inspired human-present authorization prototype.
+# This is NOT a standards-conformant AP2 SD-JWT implementation and does not connect to a PSP.
+import hashlib, hmac, json
+AP2_DEMO_SECRET = os.getenv("AP2_DEMO_SECRET", "local-demo-only-change-before-deployment").encode("utf-8")
+
+class AP2AuthorizeRequest(BaseModel):
+    payment_token: str = Field(min_length=10, max_length=100)
+    user_consent: bool
+    consent_method: str = Field(default="trusted-surface-demo", max_length=40)
+
+with connect() as con:
+    con.execute("""CREATE TABLE IF NOT EXISTS ap2_mandates(
+        id TEXT PRIMARY KEY, payment_token TEXT NOT NULL UNIQUE,
+        mandate_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
+        server_signature TEXT NOT NULL, status TEXT NOT NULL,
+        created_at TEXT NOT NULL)""")
+
+@app.post("/api/ap2/authorize")
+def ap2_authorize(data: AP2AuthorizeRequest):
+    if data.user_consent is not True:
+        raise HTTPException(403, "Explicit user consent is required. No mandate was created.")
+    draft = DRAFTS.get(data.payment_token)
+    if not draft:
+        raise HTTPException(410, "Payment review expired. Create a new payment intent.")
+    if datetime.now(timezone.utc).timestamp() - draft["created"] > DRAFT_TTL:
+        DRAFTS.pop(data.payment_token, None)
+        raise HTTPException(410, "Payment review expired. Create a new payment intent.")
+    mandate_id = "AP2-" + uuid.uuid4().hex[:16].upper()
+    now = datetime.now(timezone.utc).isoformat()
+    mandate = {
+        "vct": "vaanipay.ap2.payment-intent.demo.1",
+        "mandate_id": mandate_id,
+        "mode": "human-present",
+        "user_consent": True,
+        "consent_method": data.consent_method,
+        "payment": {
+            "payee": draft["recipient"],
+            "destination": draft["destination"],
+            "destination_type": draft["method"],
+            "amount": draft["amount"],
+            "currency": "INR"
+        },
+        "agent": {"name": "VaaniPay AI", "role": "shopping-agent-demo"},
+        "trusted_surface": "VaaniPay review screen demo",
+        "created_at": now,
+        "expires_at": datetime.fromtimestamp(draft["created"] + DRAFT_TTL, timezone.utc).isoformat(),
+        "execution": "simulated-only"
+    }
+    canonical = json.dumps(mandate, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    payload_hash = hashlib.sha256(canonical).hexdigest()
+    signature = hmac.new(AP2_DEMO_SECRET, canonical, hashlib.sha256).hexdigest()
+    with connect() as con:
+        con.execute("INSERT INTO ap2_mandates VALUES(?,?,?,?,?,?,?)",
+                    (mandate_id, data.payment_token, json.dumps(mandate, ensure_ascii=False),
+                     payload_hash, signature, "AUTHORIZED_FOR_SIMULATION", now))
+    return {"mandate": mandate, "payload_sha256": payload_hash,
+            "prototype_signature": signature, "signature_algorithm": "HMAC-SHA256 (server demo key)",
+            "status": "AUTHORIZED_FOR_SIMULATION",
+            "notice": "AP2-inspired demonstration artifact only; not an AP2 SD-JWT or bank/payment authorization."}
+
+@app.get("/api/ap2/mandates")
+def ap2_mandates():
+    with connect() as con:
+        rows = con.execute("SELECT id,mandate_json,payload_hash,status,created_at FROM ap2_mandates ORDER BY created_at DESC LIMIT 50").fetchall()
+    return [{"mandate_id": r["id"], "mandate": json.loads(r["mandate_json"]),
+             "payload_sha256": r["payload_hash"], "status": r["status"], "created_at": r["created_at"]} for r in rows]
+
 from fastapi.staticfiles import StaticFiles
 STATIC_DIR=Path(__file__).resolve().parent.parent/"static"
 if STATIC_DIR.exists(): app.mount("/",StaticFiles(directory=STATIC_DIR,html=True),name="frontend")
