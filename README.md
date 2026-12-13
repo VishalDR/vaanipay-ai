@@ -70,3 +70,12 @@ The workflow at `.github/workflows/ci.yml` installs frontend dependencies and ru
 After starting Docker, open http://localhost:8000/ivr-demo.html. This is a keypad-style IVR walkthrough for feature-phone accessibility: select one of the seven languages, enter a mobile number or UPI ID, enter an amount, review the spoken summary, then press 1 to confirm or 2 to cancel. The browser may speak prompts using its installed speech voices; voice availability varies by device.
 
 This page is a browser simulation, not a live telephone IVR service. It does not provide a callable phone number, receive real DTMF from a mobile network, or work offline on a traditional keypad handset. A real phone-call IVR requires a telephony provider, provisioned phone number, webhook/server integration and security review. The demo payment API still records simulated transactions only.
+
+
+## AP2-inspired authorization (prototype)
+
+The review-and-confirm journey now calls `POST /api/ap2/authorize` before the simulated payment endpoint. The API requires explicit consent, a live payment draft, and a confirmation phrase matching the draft's amount, recipient/destination and confirmation intent. It records a human-present demo mandate, SHA-256 payload digest and HMAC-SHA256 prototype signature; `GET /api/ap2/mandates` lists recorded demo mandates.
+
+**Protocol boundary:** this is an AP2-inspired teaching/demo layer, not a conformant implementation of Google's AP2. It does not produce AP2 SD-JWT Checkout/Payment Mandates, a user-held cryptographic signature, merchant-signed checkout, Credential Provider verification, payment credentials, or a payment receipt. The HMAC key is a local server demo secret, not a user signing key. No PSP, bank, NPCI or UPI rail is connected. Never use this as real payment authorization.
+
+For a local deployment, set a strong `AP2_DEMO_SECRET` in the environment; the default exists only to make local demonstrations convenient and must not be used for deployment. The demo uses an explicit human-present flow; it does not authorize autonomous payments.
