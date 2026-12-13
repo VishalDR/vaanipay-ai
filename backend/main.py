@@ -195,6 +195,7 @@ AP2_DEMO_SECRET = os.getenv("AP2_DEMO_SECRET", "local-demo-only-change-before-de
 class AP2AuthorizeRequest(BaseModel):
     payment_token: str = Field(min_length=10, max_length=100)
     user_consent: bool
+    spoken_confirmation: str = Field(min_length=3, max_length=500)
     consent_method: str = Field(default="trusted-surface-demo", max_length=40)
 
 with connect() as con:
@@ -214,6 +215,21 @@ def ap2_authorize(data: AP2AuthorizeRequest):
     if datetime.now(timezone.utc).timestamp() - draft["created"] > DRAFT_TTL:
         DRAFTS.pop(data.payment_token, None)
         raise HTTPException(410, "Payment review expired. Create a new payment intent.")
+    # Validate the actual spoken/typed phrase before creating any authorization record.
+    phrase = normalize(data.spoken_confirmation)
+    expected_amount = Decimal(str(draft["amount"])).quantize(Decimal("0.01"))
+    amount_ok = False
+    for token in re.findall(r"(?<!\\d)\\d+(?:[.,]\\d{1,2})?(?!\\d)", data.spoken_confirmation):
+        try:
+            if Decimal(token.replace(",", ".")).quantize(Decimal("0.01")) == expected_amount:
+                amount_ok = True
+                break
+        except InvalidOperation:
+            pass
+    intent_ok = any(normalize(w) in phrase for w in ["confirm", "confirmed", "पुष्टि", "ದೃಢೀಕರಿಸಿ", "உறுதிப்படுத்து", "నిర్ధారించు", "സ്ഥിരീകരിക്കുക", "पुष्टी"])
+    recipient_ok = normalize(draft["recipient"]) in phrase or normalize(draft["destination"]) in phrase
+    if not (amount_ok and intent_ok and recipient_ok):
+        raise HTTPException(403, "Mandate not created: confirmation must match intent, exact amount and recipient.")
     mandate_id = "AP2-" + uuid.uuid4().hex[:16].upper()
     now = datetime.now(timezone.utc).isoformat()
     mandate = {
