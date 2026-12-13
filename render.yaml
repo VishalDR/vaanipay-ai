@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: vaanipay-ai
+    runtime: docker
+    plan: free
+    branch: github-ready-phone-upi
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_PATH
+        value: /tmp/vaanipay.db
