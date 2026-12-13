@@ -4,6 +4,7 @@ import os, re, sqlite3, uuid, unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from decimal import Decimal, InvalidOperation
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -61,6 +62,9 @@ class PrepareRequest(BaseModel):
     confidence: float = Field(default=1.0, ge=0, le=1)
     method: Optional[str] = None
     recipient_name: Optional[str] = Field(default=None, max_length=120)
+
+class CancelRequest(BaseModel):
+    payment_token: str = Field(min_length=10, max_length=100)
 
 class ConfirmRequest(BaseModel):
     payment_token: str
@@ -136,8 +140,17 @@ def pay(data: ConfirmRequest):
         DRAFTS.pop(data.payment_token,None); raise HTTPException(410,"This payment review expired. Start again.")
     # Confirmation requires intent + exact amount + exact recipient/destination, not fragile punctuation equality.
     spoken=normalize(data.spoken_confirmation)
-    amount=str(int(draft["amount"])) if draft["amount"].is_integer() else str(draft["amount"]).replace(".","")
-    amount_ok=normalize(str(int(draft["amount"]))) in spoken or normalize(str(draft["amount"])) in spoken
+    # Compare numeric tokens as numbers so 125.5, 125.50 and 125,50 are equivalent.
+    expected_amount = Decimal(str(draft["amount"])).quantize(Decimal("0.01"))
+    amount_tokens = re.findall(r"(?<!\\d)\\d+(?:[.,]\\d{1,2})?(?!\\d)", data.spoken_confirmation)
+    amount_ok = False
+    for token in amount_tokens:
+        try:
+            if Decimal(token.replace(",", ".")).quantize(Decimal("0.01")) == expected_amount:
+                amount_ok = True
+                break
+        except InvalidOperation:
+            continue
     intent=any(normalize(w) in spoken for w in ["confirm","confirmed","yes confirm","पुष्टि","दृढ़ೀಕರಿಸಿ","உறுதிப்படுத்து","నిర్ధారించు","സ്ഥിരീകരിക്കുക"])
     recipient_ok=normalize(draft["recipient"]) in spoken or normalize(draft["destination"]) in spoken
     # For demo contacts, allow the app to send the canonical phrase after the client has checked the recognized speech semantically.
@@ -154,6 +167,13 @@ def pay(data: ConfirmRequest):
     return {"transaction_id":txid,"status":"SUCCESS (SIMULATED)","recipient":draft["recipient"],
             "destination":draft["destination"],"method":draft["method"],"amount":draft["amount"],
             "message":"Demo payment recorded. No real money was transferred."}
+
+@app.post("/api/cancel")
+def cancel(data: CancelRequest):
+    draft = DRAFTS.pop(data.payment_token, None)
+    if draft is None:
+        return {"status":"CANCELLED","message":"Payment draft is already cancelled, expired or unavailable."}
+    return {"status":"CANCELLED","message":"Payment draft cancelled. No money was moved."}
 
 @app.get("/api/transactions")
 def transactions():
