@@ -25,3 +25,50 @@ jobs:
           python-version: '3.12'
       - run: pip install -r backend/requirements.txt
       - run: python -m py_compile backend/main.py
+  docker-build-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: vaanipay-ai:test
+      - name: Start application container
+        run: docker run -d --name vaanipay-test -p 8000:8000 vaanipay-ai:test
+      - name: Wait for health endpoint
+        run: |
+          for i in $(seq 1 30); do
+            if curl --fail http://127.0.0.1:8000/api/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs vaanipay-test
+          exit 1
+      - name: Smoke-test phone, UPI and simulated confirmation
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          base = "http://127.0.0.1:8000"
+          def call(path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(base+path, data=data, headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req) as res:
+                  return json.load(res)
+          health = call("/api/health")
+          assert health["status"] == "ok" and health["mode"] == "simulation"
+          contacts = call("/api/contacts")
+          assert len(contacts) >= 4
+          for recipient, method in [("9876543210","phone"),("new.demo@okaxis","upi")]:
+              draft = call("/api/prepare", {"recipient":recipient,"amount":500,"language":"en-IN","confidence":1,"method":method})
+              assert draft["method"] == method and draft["amount"] == 500
+              phrase = f"Confirm payment of 500 rupees to {draft['recipient']} {draft['destination']}"
+              paid = call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":phrase,"idempotency_key":"ci-test-"+method+"-0001"})
+              assert paid["status"] == "SUCCESS (SIMULATED)"
+          tx = call("/api/transactions")
+          assert len(tx) >= 2
+          print("PASS: health, saved contacts, phone payment, UPI payment, confirmation and transaction history")
+          PY
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs vaanipay-test || true
