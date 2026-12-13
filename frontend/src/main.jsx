@@ -101,8 +101,6 @@ function App(){
 </div>
 </div>
 <div className="top-right">
-<span className="demo-pill">
-<i/> DEMO MODE</span>
 <select value={lang} onChange={e=>setLang(e.target.value)} aria-label="Choose language">{LANGS.map(([v,n])=>
 <option key={v} value={v}>{n}</option>)}</select>
 </div>
