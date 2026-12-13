@@ -141,7 +141,9 @@ function App(){
 <small>{t.confirm}</small>
 <b>“{CONFIRM[lang](Number(draft.amount).toFixed(0),draft.recipient)}”</b>
 </div>
-<input aria-label="Type the full confirmation phrase" value={typedConfirmation} onChange={e=>setTypedConfirmation(e.target.value)} placeholder={CONFIRM[lang](Number(draft.amount).toFixed(0),draft.recipient)} />\n<button className="confirm-btn" onClick={()=>confirmPayment()} disabled={busy||!typedConfirmation.trim()}>Confirm typed phrase</button>\n<button className="confirm-btn" onClick={voiceConfirm} disabled={busy||listening}>
+<input aria-label="Type the full confirmation phrase" value={typedConfirmation} onChange={e=>setTypedConfirmation(e.target.value)} placeholder={CONFIRM[lang](Number(draft.amount).toFixed(0),draft.recipient)} />
+<button className="confirm-btn" onClick={()=>confirmPayment()} disabled={busy||!typedConfirmation.trim()}>Confirm typed phrase</button>
+<button className="confirm-btn" onClick={voiceConfirm} disabled={busy||listening}>
 <Mic size={18}/>{listening?'Listening for confirmation':t.pay}</button>
 <button className="cancel-btn" onClick={()=>{setDraft(null);setMessage('Payment cancelled. No money was moved.');}}> {t.cancel}</button>
 </section>}
@@ -172,7 +174,8 @@ function App(){
 <h3>
 <Plus size={17}/> Add recipient</h3>
 <input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Full name" required/>
-<input value={newPhone} onChange={e=>setNewPhone(e.target.value)} placeholder="10-digit mobile number" inputMode="numeric"/>\n<input value={newUpi} onChange={e=>setNewUpi(e.target.value)} placeholder="UPI ID (name@bank)"/>
+<input value={newPhone} onChange={e=>setNewPhone(e.target.value)} placeholder="10-digit mobile number" inputMode="numeric"/>
+<input value={newUpi} onChange={e=>setNewUpi(e.target.value)} placeholder="UPI ID (name@bank)"/>
 <button type="submit">Save contact</button>
 <small>New contacts are marked unverified. Demo payment to a direct phone number or UPI ID is format-checked only; recipient ownership is not verified.</small>
 </form>{message&&<div className="alert">{message}</div>}</section>}
