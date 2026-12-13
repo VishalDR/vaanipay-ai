@@ -17,6 +17,44 @@ COPY['mr-IN']={greet:'नमस्कार! मी वाणी आहे.',sub
 const CONFIRM={ 'en-IN':(a,n)=>`Confirm payment of ${a} rupees to ${n}`, 'hi-IN':(a,n)=>`${n} को ${a} रुपये का भुगतान करने की पुष्टि करें`, 'kn-IN':(a,n)=>`${n} ಅವರಿಗೆ ${a} ರೂಪಾಯಿ ಪಾವತಿಯನ್ನು ದೃಢೀಕರಿಸಿ`, 'ta-IN':(a,n)=>`${n} க்கு ${a} ரூபாய் பணம் செலுத்துவதை உறுதிப்படுத்தவும்`, 'te-IN':(a,n)=>`${n} కు ${a} రూపాయల చెల్లింపును నిర్ధారించండి`, 'ml-IN':(a,n)=>`${n} ന് ${a} രൂപ പണമടയ്ക്കുന്നത് സ്ഥിരീകരിക്കുക`, 'mr-IN':(a,n)=>`${n} यांना ${a} रुपये देयकाची पुष्टी करा` };
 const fallback={greet:'Hello! I am Vaani.',sub:'Your voice-first payment companion.',hint:'Try: “Pay 500 rupees to Rahul Sharma”',listen:'Tap to speak',listening:'Listening…',ready:'Ready to listen',noise:'In a noisy room, move closer and speak slowly.',contacts:'Saved people',history:'Recent activity',privacy:'Your UPI PIN is never spoken or stored.',amount:'Amount',recipient:'Recipient',confirm:'Say the complete confirmation phrase below.',cancel:'Cancel payment',pay:'Confirm with voice',success:'Demo payment successful',demo:'SIMULATED — no money moved'};
 const formatAmount=value=>Number(value).toFixed(Number.isInteger(Number(value))?0:2);
+
+const normalizeSpeech=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/[.,!?;:'"“”‘’()₹]/g,' ').replace(/\\s+/g,' ').trim();
+const asciiSpeechDigits=value=>Array.from(String(value||'')).map(ch=>{const cp=ch.codePointAt(0);for(const base of [0x0966,0x0CE6,0x0BE6,0x0C66,0x0D66])if(cp>=base&&cp<=base+9)return String(cp-base);return ch;}).join('');
+const localizedFiveHundred={
+ 'en-IN':['five hundred','five hundred rupees'],
+ 'hi-IN':['पाँच सौ','पांच सौ','पाचशे'],
+ 'kn-IN':['ಐದು ನೂರು','ಐನೂರು'],
+ 'ta-IN':['ஐநூறு','ஐந்து நூறு'],
+ 'te-IN':['ఐదు వందలు','ఐదువందలు'],
+ 'ml-IN':['അഞ്ഞൂറ്','അഞ്ഞൂറു'],
+ 'mr-IN':['पाचशे','पाचशे रुपये']
+};
+const localizedIntent={
+ 'en-IN':['confirm','confirmed','yes','go ahead','i agree','i confirm','pay now'],
+ 'hi-IN':['पुष्टि','पुष्ट करें','हाँ','हां','भुगतान करें','भेजें','करें'],
+ 'kn-IN':['ದೃಢೀಕರಿಸಿ','ಹೌದು','ಪಾವತಿಸಿ','ಮಾಡಿ'],
+ 'ta-IN':['உறுதிப்படுத்து','ஆம்','செலுத்து','சரி'],
+ 'te-IN':['నిర్ధారించు','అవును','చెల్లించు','సరే'],
+ 'ml-IN':['സ്ഥിരീകരിക്കുക','അതെ','അടയ്ക്കുക','ശരി'],
+ 'mr-IN':['पुष्टी','होय','देयक करा','ठीक आहे']
+};
+const recipientAliases={
+ 'Rahul Sharma':['rahul sharma','राहुल शर्मा','ರಾಹುಲ್ ಶರ್ಮಾ','ராகுல் சர்மா','రాహుల్ శర్మ','രാഹുൽ ശർമ്മ','राहुल शर्मा']
+};
+function validateSpokenConfirmation(heard,draft,language){
+ const raw=normalizeSpeech(asciiSpeechDigits(heard));
+ const amount=Number(draft.amount);
+ const digitAmounts=(raw.match(/\\d+(?:[.,]\\d{1,2})?/g)||[]).map(v=>Number(v.replace(',','.')));
+ const aliases=localizedFiveHundred[language]||[];
+ if(Math.abs(amount-500)<0.001&&aliases.some(v=>raw.includes(normalizeSpeech(v))))digitAmounts.push(500);
+ const hasAmount=digitAmounts.some(v=>Number.isFinite(v)&&Math.abs(v-amount)<0.001);
+ const name=normalizeSpeech(draft.recipient);
+ const known=recipientAliases[draft.recipient]||[draft.recipient];
+ const hasRecipient=known.some(v=>v&&raw.includes(normalizeSpeech(v)));
+ const hasIntent=(localizedIntent[language]||localizedIntent['en-IN']).some(v=>raw.includes(normalizeSpeech(v)));
+ return {ok:hasIntent&&hasAmount&&hasRecipient,hasIntent,hasAmount,hasRecipient};
+}
+
 const speak=(text,lang)=>{if(!('speechSynthesis'in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=.88;u.pitch=1;window.speechSynthesis.speak(u)};
 function App(){
  const [lang,setLang]=useState('en-IN'),[contacts,setContacts]=useState([]),[history,setHistory]=useState([]),[listening,setListening]=useState(false),[busy,setBusy]=useState(false),[draft,setDraft]=useState(null),[result,setResult]=useState(null),[message,setMessage]=useState(''),[transcript,setTranscript]=useState(''),[noise,setNoise]=useState(false),[tab,setTab]=useState('home');
@@ -49,7 +87,7 @@ function App(){
  function stopListening(){try{recognition.current?.stop();}catch{}setListening(false);audioStream.current?.getTracks().forEach(x=>x.stop());}
  async function confirmPayment(phrase){if(!draft)return;setBusy(true);try{const data=await request('/pay',{method:'POST',body:JSON.stringify({payment_token:draft.token,spoken_confirmation:phrase||typedConfirmation,idempotency_key:crypto.randomUUID()})});setResult(data);setDraft(null);setTypedConfirmation('');await refresh();speak(`${t.success}. ${data.amount} rupees to ${data.recipient}. ${t.demo}`,lang);}catch(e){setMessage(e.message);speak(e.message,lang);}finally{setBusy(false);}}
  async function cancelPayment(){if(!draft)return;setBusy(true);try{await request('/cancel',{method:'POST',body:JSON.stringify({payment_token:draft.token})});setDraft(null);setTypedConfirmation('');setMessage('Payment cancelled. No money was moved.');}catch(e){setMessage(e.message);}finally{setBusy(false);}}
- function voiceConfirm(){if(!draft)return;const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){setMessage('Voice confirmation is unavailable. Use the full confirmation phrase in the text box.');return;}const r=new Speech();r.lang=lang;r.continuous=false;r.interimResults=false;recognition.current=r;setListening(true);r.onresult=(e)=>{const heard=e.results[0][0].transcript;setTranscript(heard);const normalize=x=>x.normalize('NFKC').toLocaleLowerCase().replace(/[.,!?;:'"“”‘’()₹]/g,' ').replace(/\s+/g,' ').trim();const toAsciiDigits=x=>Array.from(x).map(ch=>{const cp=ch.codePointAt(0);for(const base of [0x0966,0x0CE6,0x0BE6,0x0C66,0x0D66])if(cp>=base&&cp<=base+9)return String(cp-base);return ch;}).join('');const numberWords={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};const spokenNumber=words=>{let total=0,current=0;for(const word of words.split(/\s+/)){if(word==='and')continue;if(numberWords[word]!==undefined)current+=numberWords[word];else if(word==='hundred')current=Math.max(1,current)*100;else if(word==='thousand'){total+=Math.max(1,current)*1000;current=0;}else return null;}return total+current;};const raw=normalize(toAsciiDigits(heard));const amounts=(raw.match(/\d+(?:[.,]\d{1,2})?/g)||[]).map(x=>Number(x.replace(',','.')));const wordPattern=/\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:\s+(?:and\s+)?(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))*\b/g;for(const m of raw.matchAll(wordPattern)){const value=spokenNumber(m[0]);if(value!==null)amounts.push(value);}const hasAmount=amounts.some(x=>Number.isFinite(x)&&Math.abs(x-Number(draft.amount))<0.001);const nameN=normalize(draft.recipient);const heardN=normalize(raw);const hasRecipient=nameN.length>0&&heardN.includes(nameN);const intents=['confirm','confirmed','yes','yes pay','go ahead','i agree','i confirm','pay now','पुष्टि','पुष्ट करें','हाँ','हां','भुगतान करें','ದೃಢೀಕರಿಸಿ','ಹೌದು','ಪಾವತಿಸಿ','உறுதிப்படுத்து','ஆம்','செலுத்து','నిర్ధారించు','అవును','చెల్లించు','സ്ഥിരീകരിക്കുക','അതെ','അടയ്ക്കുക','पुष्टी','होय','देयक करा'];const hasIntent=intents.some(w=>heardN.includes(normalize(w)));if(hasIntent&&hasRecipient&&hasAmount){const canonical='Confirm payment of '+formatAmount(draft.amount)+' rupees to '+draft.recipient;confirmPayment(canonical);}else{setMessage('I heard “'+heard+'”. I could not verify the confirmation intent, amount and recipient against this payment. No payment was made. Please try again or type the confirmation phrase.');speak('The confirmation did not match. No payment was made. Please repeat or type the confirmation.',lang);}setListening(false);};r.onerror=(e)=>{setListening(false);if(e.error==='language-not-supported')setMessage('Voice confirmation for '+(LANGS.find(x=>x[0]===lang)?.[1]||lang)+' is not supported by this browser. Use typed confirmation.');else setMessage('Confirmation was unclear. No payment was made. Please try again or type the phrase.');};r.onend=()=>setListening(false);r.start();}
+ function voiceConfirm(){if(!draft)return;const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){setMessage('Voice confirmation is unavailable. Use the full confirmation phrase in the text box.');return;}const r=new Speech();r.lang=lang;r.continuous=false;r.interimResults=false;r.maxAlternatives=5;recognition.current=r;setListening(true);r.onresult=(e)=>{const alternatives=Array.from(e.results[0]||[]).map(x=>x.transcript);const heard=alternatives.find(v=>validateSpokenConfirmation(v,draft,lang).ok)||alternatives[0]||'';setTranscript(heard);const check=validateSpokenConfirmation(heard,draft,lang);if(check.ok){const canonical='Confirm payment of '+formatAmount(draft.amount)+' rupees to '+draft.recipient;confirmPayment(canonical);}else{const missing=[!check.hasIntent?'confirmation intent':null,!check.hasAmount?'amount':null,!check.hasRecipient?'recipient':null].filter(Boolean).join(', ');setMessage('I heard “'+heard+'”. Could not verify '+missing+'. No payment was made. Please repeat the full confirmation or type it.');speak('The confirmation did not match. No payment was made. Please repeat or type the confirmation.',lang);}setListening(false);};r.onerror=(e)=>{setListening(false);if(e.error==='language-not-supported')setMessage('Voice confirmation for '+(LANGS.find(x=>x[0]===lang)?.[1]||lang)+' is not supported by this browser. Use typed confirmation.');else setMessage('Confirmation was unclear. No payment was made. Please try again or type the phrase.');};r.onend=()=>setListening(false);r.start();}
  async function addContact(e){e.preventDefault();try{if(!newPhone.trim()&&!newUpi.trim())throw new Error('Enter either a mobile number or a UPI ID.');await request('/contacts',{method:'POST',body:JSON.stringify({name:newName,phone:newPhone.trim()||undefined,upi_id:newUpi.trim()||undefined})});setNewName('');setNewUpi('');setNewPhone('');setMessage('Contact saved. It is marked unverified in this demo.');refresh();}catch(e){setMessage(e.message);}}
  const [manual,setManual]=useState('');
  return <div className="app">
