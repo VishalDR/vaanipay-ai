@@ -156,6 +156,10 @@ def pay(data: ConfirmRequest):
     # For demo contacts, allow the app to send the canonical phrase after the client has checked the recognized speech semantically.
     if not (intent and amount_ok and recipient_ok):
         raise HTTPException(403,"Confirmation did not match the amount and recipient. No payment was made. Repeat the full phrase shown on screen.")
+    with connect() as con:
+        authorized = con.execute("SELECT id FROM ap2_mandates WHERE payment_token=? AND status='AUTHORIZED_FOR_SIMULATION'", (data.payment_token,)).fetchone()
+    if not authorized:
+        raise HTTPException(403, "AP2-inspired user authorization is required before payment execution.")
     txid="VP"+uuid.uuid4().hex[:10].upper()
     created=datetime.now(timezone.utc).isoformat()
     with connect() as con:
