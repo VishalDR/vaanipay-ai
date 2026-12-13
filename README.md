@@ -65,3 +65,8 @@ React 18 + Vite frontend → FastAPI API → SQLite. Docker builds the frontend 
 
 ## GitHub CI
 The workflow at `.github/workflows/ci.yml` installs frontend dependencies and runs `npm run build`, then compiles the Python backend.
+## Keypad-phone IVR demo (browser simulation)
+
+After starting Docker, open http://localhost:8000/ivr-demo.html. This is a keypad-style IVR walkthrough for feature-phone accessibility: select one of the seven languages, enter a mobile number or UPI ID, enter an amount, review the spoken summary, then press 1 to confirm or 2 to cancel. The browser may speak prompts using its installed speech voices; voice availability varies by device.
+
+This page is a browser simulation, not a live telephone IVR service. It does not provide a callable phone number, receive real DTMF from a mobile network, or work offline on a traditional keypad handset. A real phone-call IVR requires a telephony provider, provisioned phone number, webhook/server integration and security review. The demo payment API still records simulated transactions only.
