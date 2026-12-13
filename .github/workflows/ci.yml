@@ -55,6 +55,10 @@ jobs:
               req = urllib.request.Request(base+path, data=data, headers={"Content-Type":"application/json"})
               with urllib.request.urlopen(req) as res:
                   return json.load(res)
+          def pay(payload):
+              call("/api/ap2/authorize", {"payment_token":payload["payment_token"],"user_consent":True,
+                   "spoken_confirmation":payload["spoken_confirmation"],"consent_method":"ci-test"})
+              return call("/api/pay", payload)
           ivr = urllib.request.urlopen(base+"/ivr-demo.html").read().decode()
           assert "VaaniPay AI IVR" in ivr and "Confirm this simulated payment" in ivr
           for locale in ["en-IN","hi-IN","kn-IN","ta-IN","te-IN","ml-IN","mr-IN"]:
@@ -68,7 +72,7 @@ jobs:
               draft = call("/api/prepare", {"recipient":recipient,"amount":500,"language":"en-IN","confidence":1,"method":method})
               assert draft["method"] == method and draft["amount"] == 500
               phrase = f"Confirm payment of 500 rupees to {draft['recipient']} {draft['destination']}"
-              paid = call("/api/pay", {"payment_token":draft["token"],"spoken_confirmation":phrase,"idempotency_key":"ci-test-"+method+"-0001"})
+              paid = pay({"payment_token":draft["token"],"spoken_confirmation":phrase,"idempotency_key":"ci-test-"+method+"-0001"})
               assert paid["status"] == "SUCCESS (SIMULATED)"
           # Decimal confirmation must accept equivalent decimal notation.
           draft = call("/api/prepare", {"recipient":"new.decimal@okaxis","amount":125.5,"language":"en-IN","confidence":1,"method":"upi"})
