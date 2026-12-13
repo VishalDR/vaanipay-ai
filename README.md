@@ -65,3 +65,16 @@ React/Vite frontend → FastAPI service → SQLite demo contacts and transaction
 
 ## License
 Prototype source prepared for hackathon evaluation. Add a license before external distribution.
+
+
+## GitHub-ready branch
+This repository includes a GitHub Actions workflow at `.github/workflows/ci.yml` that checks the frontend production build and Python backend syntax on pushes and pull requests.
+
+## Phone number and unsaved UPI recipients
+The currently committed payment backend is contact-first: it prepares payments by resolving a saved, demo-verified contact. Direct payments to unsaved mobile numbers and unsaved UPI IDs are **not yet implemented** in this branch. The UI's saved-contact flow should not be mistaken for real recipient verification.
+
+To run the project, use Docker Compose from the repository root:
+```bash
+docker compose up --build
+```
+Open http://localhost:8000. The demo does not move real money.
