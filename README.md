@@ -1,80 +1,67 @@
-# VaaniPay AI — Voice-first payments for older adults
+# VaaniPay AI — multilingual voice-first payment simulator
 
-A hackathon prototype for accessible, multilingual, voice-guided **simulated** UPI payments. The goal is to let older adults initiate and review a payment without navigating complex screens, while ensuring that unclear speech never authorizes a transaction.
+Accessible React + FastAPI prototype for guided **simulated** payments. Supports English, Hindi, Kannada, Tamil, Telugu, Malayalam and Marathi UI/voice locale selection.
 
-## What works
-- Voice input using the browser Speech Recognition API (Chrome/Edge support varies by platform).
-- Seven locale choices: English, Hindi, Kannada, Tamil, Telugu, Malayalam and Marathi. Browser speech recognition and voices depend on installed browser/OS language packs; availability is not guaranteed uniformly.
-- Speech output using browser speech synthesis.
-- Microphone capture requests echo cancellation, noise suppression and automatic gain control.
-- Speech confidence threshold; unclear requests are rejected. No fuzzy recipient auto-selection.
-- Saved demo contacts, UPI ID format validation and explicit payment read-back.
-- Exact phrase confirmation, 90-second draft expiry and idempotency-key protection.
-- SQLite transaction history and a manual text fallback.
-- Runs without API keys; Docker exposes port 8000.
+## Features
+- Voice request and spoken read-back using browser Web Speech APIs, with manual text fallback.
+- Initiate demo payments to saved contacts, a new 10-digit Indian mobile number, or a UPI ID.
+- Add saved contacts by mobile number or UPI ID.
+- Recipient and amount review, explicit confirmation phrase, cancel, 90-second draft expiry and idempotency protection.
+- SQLite recipient list and recent transaction history.
+- Responsive interface; no OpenAI or Google API key required.
+- GitHub Actions checks frontend production build and Python syntax.
 
-## Run with Docker
+## Run
+Requires Docker Desktop running with its Linux engine.
+
 ```bash
 docker compose up --build
 ```
-Open http://localhost:8000. API documentation: http://localhost:8000/docs. Stop with `docker compose down` (data remains in the named volume); `docker compose down -v` removes demo data.
+Open http://localhost:8000. API docs: http://localhost:8000/docs.
 
-## Run locally without Docker
-Backend:
+Stop with `docker compose down`. To also delete the demo database volume use `docker compose down -v`.
+
+### Run without Docker
+Backend terminal:
 ```bash
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-source .venv/bin/activate
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 pip install -r backend/requirements.txt
 uvicorn backend.main:app --reload --port 8000
 ```
-Frontend (in another terminal):
+Frontend terminal:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-For local Vite development, add a proxy in `frontend/vite.config.js` or access the app through the Docker build. The simplest evaluator path is Docker Compose.
+Open http://localhost:5173. The Vite dev server proxies /api to localhost:8000.
 
-## Demo contacts
+## Example requests
+- `Pay 500 rupees to Rahul Sharma`
+- `Pay 500 to 9876543210`
+- `Send 250 rupees to demo.user@okaxis`
+
+Review the destination and amount displayed on screen. Confirm using the full phrase shown in the review card. If browser speech recognition is unavailable, type the request and use the available confirmation path.
+
+## Demo recipients
 - Rahul Sharma — `rahul.sharma@oksbi`
 - Anita Rao — `anita.rao@okicici`
-- Priya — `priya@okaxis`
-- Arun Kumar — `arun.kumar@ybl`
+- Priya Nair — `priya@okaxis`
+- Arun Kumar — `9876543210`
 
-Try: **“Pay 500 rupees to Rahul Sharma.”** Review the read-back, then say the exact confirmation phrase displayed on screen. The prototype records a simulated success only.
-
-## Important limitations and safety
-- **No real money moves.** `/api/pay` writes a `SUCCESS (SIMULATED)` record to SQLite. It is not connected to UPI, a bank, NPCI or a payment service provider.
-- Do not enter real banking credentials, OTPs or UPI PINs. VaaniPay never asks for or stores a UPI PIN.
-- Browser speech recognition may send audio to a browser vendor's recognition service and requires microphone permission, HTTPS or localhost, and a supported browser. This prototype does not claim offline recognition or production-grade denoising.
-- The frontend asks the browser for echo cancellation/noise suppression/auto gain. Actual performance depends on the device and browser. Low-confidence recognition is rejected; ambient noise is not independently classified by a trained model.
-- The demo uses an exact spoken confirmation phrase in the browser and an API-side phrase check. Production payment authorization must happen through an approved UPI app/provider flow with its own authentication and regulatory controls; do not treat voice as a substitute for UPI PIN/device authentication.
-- New contacts are marked unverified and require a real verification process before any production use.
-- The prototype is not a banking application and must not be used for real financial transactions.
+## Safety and limitations
+- **SIMULATED ONLY. No money is transferred.** This app does not connect to UPI, NPCI, banks or payment service providers.
+- A mobile number is validated for 10-digit Indian mobile format; a UPI ID is validated for syntax only. The app cannot verify number ownership, UPI account existence, recipient identity or beneficiary name.
+- A newly added contact is marked unverified. This is a demo status, not KYC or bank verification.
+- Never enter or speak a UPI PIN, OTP, password or banking credential. Voice confirmation is a demo safeguard, not bank-grade authentication.
+- Speech recognition and voice availability depend on the browser, operating system, microphone permissions and installed language packs. Chrome/Edge on desktop are recommended; language quality is not guaranteed uniformly.
+- Noise handling requests browser echo cancellation, noise suppression and automatic gain control; actual performance depends on hardware/browser. It is not a dedicated noise-classification model.
+- Do not use for real financial transactions or production banking.
 
 ## Architecture
-React/Vite frontend → FastAPI service → SQLite demo contacts and transactions. Browser speech recognition and speech synthesis provide keyless voice input/output. The API owns recipient matching, amount bounds, draft expiry, confirmation phrase validation and idempotency.
+React 18 + Vite frontend → FastAPI API → SQLite. Docker builds the frontend and serves the static bundle from FastAPI on port 8000.
 
-## Suggested next steps for finale
-1. User testing with older adults and accessibility specialists.
-2. Add on-device multilingual ASR/TTS and robust acoustic noise suppression.
-3. Add a trusted contact confirmation pathway with explicit consent.
-4. Conduct threat modelling, penetration testing, privacy review and accessibility testing.
-5. Integrate only through a regulated/authorized UPI partner's approved payment initiation and authentication experience.
-
-## License
-Prototype source prepared for hackathon evaluation. Add a license before external distribution.
-
-
-## GitHub-ready branch
-This repository includes a GitHub Actions workflow at `.github/workflows/ci.yml` that checks the frontend production build and Python backend syntax on pushes and pull requests.
-
-## Phone number and unsaved UPI recipients
-The currently committed payment backend is contact-first: it prepares payments by resolving a saved, demo-verified contact. Direct payments to unsaved mobile numbers and unsaved UPI IDs are **not yet implemented** in this branch. The UI's saved-contact flow should not be mistaken for real recipient verification.
-
-To run the project, use Docker Compose from the repository root:
-```bash
-docker compose up --build
-```
-Open http://localhost:8000. The demo does not move real money.
+## GitHub CI
+The workflow at `.github/workflows/ci.yml` installs frontend dependencies and runs `npm run build`, then compiles the Python backend.
