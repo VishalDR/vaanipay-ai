@@ -55,6 +55,11 @@ jobs:
               req = urllib.request.Request(base+path, data=data, headers={"Content-Type":"application/json"})
               with urllib.request.urlopen(req) as res:
                   return json.load(res)
+          ivr = urllib.request.urlopen(base+"/ivr-demo.html").read().decode()
+          assert "VaaniPay AI IVR" in ivr and "Confirm this simulated payment" in ivr
+          for locale in ["en-IN","hi-IN","kn-IN","ta-IN","te-IN","ml-IN","mr-IN"]:
+              assert locale in ivr, f"Missing IVR locale: {locale}"
+          print("PASS: keypad IVR page is served with all seven language choices")
           health = call("/api/health")
           assert health["status"] == "ok" and health["mode"] == "simulation"
           contacts = call("/api/contacts")
