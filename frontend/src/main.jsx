@@ -18,7 +18,7 @@ const CONFIRM={ 'en-IN':(a,n)=>`Confirm payment of ${a} rupees to ${n}`, 'hi-IN'
 const fallback={greet:'Hello! I am Vaani.',sub:'Your voice-first payment companion.',hint:'Try: “Pay 500 rupees to Rahul Sharma”',listen:'Tap to speak',listening:'Listening…',ready:'Ready to listen',noise:'In a noisy room, move closer and speak slowly.',contacts:'Saved people',history:'Recent activity',privacy:'Your UPI PIN is never spoken or stored.',amount:'Amount',recipient:'Recipient',confirm:'Say the complete confirmation phrase below.',cancel:'Cancel payment',pay:'Confirm with voice',success:'Demo payment successful',demo:'SIMULATED — no money moved'};
 const formatAmount=value=>Number(value).toFixed(Number.isInteger(Number(value))?0:2);
 
-const normalizeSpeech=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/[.,!?;:'"“”‘’()₹]/g,' ').replace(/\\s+/g,' ').trim();
+const normalizeSpeech=value=>String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/[.,!?;:'"“”‘’()₹]/g,' ').replace(/\s+/g,' ').trim();
 const asciiSpeechDigits=value=>Array.from(String(value||'')).map(ch=>{const cp=ch.codePointAt(0);for(const base of [0x0966,0x0CE6,0x0BE6,0x0C66,0x0D66])if(cp>=base&&cp<=base+9)return String(cp-base);return ch;}).join('');
 const localizedFiveHundred={
  'en-IN':['five hundred','five hundred rupees'],
@@ -44,7 +44,7 @@ const recipientAliases={
 function validateSpokenConfirmation(heard,draft,language){
  const raw=normalizeSpeech(asciiSpeechDigits(heard));
  const amount=Number(draft.amount);
- const digitAmounts=(raw.match(/\\d+(?:[.,]\\d{1,2})?/g)||[]).map(v=>Number(v.replace(',','.')));
+ const digitAmounts=(raw.match(/\d+(?:[.,]\d{1,2})?/g)||[]).map(v=>Number(v.replace(',','.')));
  const aliases=localizedFiveHundred[language]||[];
  if(Math.abs(amount-500)<0.001&&aliases.some(v=>raw.includes(normalizeSpeech(v))))digitAmounts.push(500);
  const hasAmount=digitAmounts.some(v=>Number.isFinite(v)&&Math.abs(v-amount)<0.001);
