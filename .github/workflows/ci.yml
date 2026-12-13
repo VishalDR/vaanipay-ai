@@ -25,6 +25,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r backend/requirements.txt
       - run: python -m py_compile backend/main.py
+      - run: python tests/smoke_test.py
   docker-build-smoke:
     runs-on: ubuntu-latest
     steps:
