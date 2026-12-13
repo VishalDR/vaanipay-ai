@@ -25,8 +25,9 @@ function App(){
  async function refresh(){try{setContacts(await request('/contacts'));setHistory(await request('/transactions'));}catch(e){setMessage('Cannot reach the local payment service. Please refresh the page.');}}
  useEffect(()=>{refresh();return()=>{window.speechSynthesis?.cancel();audioStream.current?.getTracks().forEach(x=>x.stop());};},[]);
  function parseCommand(raw){
-   const text=raw.trim();
-   const amountMatch=text.match(/(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)(?:\s*(?:rupees?|rs|रुपये|ರೂಪಾಯಿ|ரூபாய்|రూపాయలు|രൂപ))?/i);
+   const toAsciiDigits=value=>Array.from(value).map(ch=>{const cp=ch.codePointAt(0);for(const base of [0x0966,0x0CE6,0x0BE6,0x0C66,0x0D66])if(cp>=base&&cp<=base+9)return String(cp-base);return ch;}).join('');
+   const text=toAsciiDigits(raw.trim());
+   const amountMatch=text.match(/(?:₹|rs\.?\s*)?([\d]+(?:\.[\d]{1,2})?)(?:\s*(?:rupees?|rs|रुपये|ರೂಪಾಯಿ|ரூபாய்|రూపాయలు|രൂപ))?/i);
    const amount=amountMatch?Number(amountMatch[1]):null;
    let recipient=text;
    if(amountMatch) recipient=text.replace(amountMatch[0]," ");
